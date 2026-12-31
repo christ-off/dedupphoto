@@ -12,10 +12,14 @@ package main
 
 import (
 	"bufio"
+	"bytes"
+	"encoding/binary"
+	"errors"
 	"flag"
 	"fmt"
 	"image"
 	"image/jpeg"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -32,7 +36,31 @@ func main() {
 	passes := flag.Int("passes", 1, "decode every photo this many times, to see if memory keeps growing")
 	gcEach := flag.Bool("gc", false, "run runtime.GC and debug.FreeOSMemory after each photo")
 	outDir := flag.String("out", "", "if set, write a 400 px JPEG of each photo here, to check the decode by eye")
+	configOnly := flag.Bool("config", false, "only read each photo's dimensions (heic.DecodeConfig), to measure the cost of a size check")
 	flag.Parse()
+	if *configOnly {
+		for _, path := range flag.Args() {
+			t0 := time.Now()
+			f, err := os.Open(path)
+			if err != nil {
+				fmt.Println(err)
+				continue
+			}
+			cfg, err := heic.DecodeConfig(f)
+			if err != nil {
+				// Samsung puts the meta box after mdat, past the 256 KB the library
+				// reads. Retry with only the ftyp and meta boxes, found anywhere.
+				var hdr []byte
+				if hdr, err = headerBoxes(f); err == nil {
+					cfg, err = heic.DecodeConfig(bytes.NewReader(hdr))
+				}
+			}
+			f.Close()
+			fmt.Printf("%-34s %dx%d (%.1f MP) err=%v in %dms\n", filepath.Base(path), cfg.Width, cfg.Height, float64(cfg.Width*cfg.Height)/1e6, err, time.Since(t0).Milliseconds())
+		}
+		report(0, "(after size checks)", "", 0, 0)
+		return
+	}
 
 	fmt.Printf("dynamic libheif: %v (an error means the WebAssembly build is used)\n", heic.Dynamic())
 	fmt.Printf("GOMEMLIMIT=%s  cgroup memory.max=%s\n", os.Getenv("GOMEMLIMIT"), readFile("/sys/fs/cgroup/memory.max"))
@@ -137,4 +165,44 @@ func writePreview(dir, path string, img image.Image) {
 	}
 	defer f.Close()
 	jpeg.Encode(f, resize.Thumbnail(400, 400, img, resize.Bilinear), &jpeg.Options{Quality: 80})
+}
+
+// headerBoxes walks the top-level boxes and returns ftyp followed by meta,
+// skipping mdat without reading it.
+func headerBoxes(f *os.File) ([]byte, error) {
+	var ftyp, meta []byte
+	var off int64
+	for ftyp == nil || meta == nil {
+		var h [16]byte
+		if _, err := f.ReadAt(h[:8], off); err != nil {
+			return nil, errors.New("no meta box")
+		}
+		size := int64(binary.BigEndian.Uint32(h[:4]))
+		typ := string(h[4:8])
+		if size == 1 {
+			if _, err := f.ReadAt(h[8:16], off+8); err != nil {
+				return nil, err
+			}
+			size = int64(binary.BigEndian.Uint64(h[8:16]))
+		}
+		if size < 8 {
+			return nil, errors.New("bad box")
+		}
+		if typ == "ftyp" || typ == "meta" {
+			if size > 1<<20 {
+				return nil, errors.New("box too big")
+			}
+			b := make([]byte, size)
+			if _, err := f.ReadAt(b, off); err != nil && err != io.EOF {
+				return nil, err
+			}
+			if typ == "ftyp" {
+				ftyp = b
+			} else {
+				meta = b
+			}
+		}
+		off += size
+	}
+	return append(ftyp, meta...), nil
 }

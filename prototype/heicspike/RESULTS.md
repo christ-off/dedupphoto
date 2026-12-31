@@ -21,9 +21,8 @@ cgroup's `memory.peak`, so it covers Go and WebAssembly together.
    while the next decode grew. `GOMEMLIMIT=200MiB` kept the peak at 427–428 MiB over 27 decodes.
    A `runtime.GC()` after each photo also worked (427–474 MiB).
 3. **The headroom is about 80 MiB.** One 12 MP decode needs about 430 MiB at its peak (the input,
-   libheif's planes, the NRGBA output inside WebAssembly, and the NRGBA copy in Go). A 48–50 MP
-   HEIC (iPhone 14 Pro and later at full resolution, Samsung 50 MP mode) was **not tested** and
-   should need several times that, so it would not fit in 512 MB.
+   libheif's planes, the NRGBA output inside WebAssembly, and the NRGBA copy in Go). A 50 MP
+   HEIC needs about 1.68 GiB and does not fit (see below).
 
 ## Numbers
 
@@ -38,6 +37,23 @@ cgroup's `memory.peak`, so it covers Go and WebAssembly together.
   10,000 HEIC photos take about 2 h to fingerprint on this machine. A NAS will be slower.
 - Binary size: 7.5 MB with wazero, 7.3 MB with wasm2go, before the app's templates.
 - The uncapped peaks are higher only because, without a limit, the GC lets the heap double.
+
+## 50 MP photo (Samsung, 6120×8160, 4.8 MB), added after the first round
+
+| Cap (`GOMEMLIMIT=200MiB`, `wasm2go`) | Result |
+|---|---|
+| 512m, 1g, 1536m | **OOM-killed** |
+| 1792m, 2g | OK, peak **1678–1682 MiB**, 2 passes |
+
+- Decoding takes 2.4 s with wasm2go and 3.0 s with wazero. The picture is correct (checked by eye).
+- **Memory grows with the pixel count:** about 34 bytes per pixel at peak (430 MiB at 12.5 MP,
+  1680 MiB at 50 MP). So 512 MB holds photos up to about 13 MP, and a 50 MP photo needs a 2 GB cap.
+- **A size check before decoding is possible and cheap**, so oversized photos can be skipped
+  without risking the container. `heic.DecodeConfig` reads only the first 256 KB, and
+  **Samsung writes the `meta` box after `mdat`, at the end of the file**, so it fails on both
+  Samsung files ("decode failed"). Passing it only the `ftyp` and `meta` boxes, found by walking
+  the top-level boxes (`headerBoxes` in `main.go`, about 40 lines, mdat never read), gives the
+  right dimensions for all 10 files in under 1 ms, at 11 MiB.
 
 ## Also learned
 
@@ -54,4 +70,5 @@ docker build -t heicspike --build-arg TAGS="nodynamic wasm2go" prototype/heicspi
 docker run --rm --memory=512m -e GOMEMLIMIT=200MiB -v "$PWD/temp_heic:/a:ro" heicspike -passes 3 $(cd temp_heic && printf "/a/%s " *.heic)
 ```
 
-Flags: `-passes N` repeats the set, `-gc` forces a GC after each photo, `-out DIR` writes previews.
+Flags: `-passes N` repeats the set, `-gc` forces a GC after each photo, `-out DIR` writes previews,
+`-config` only reads each photo's dimensions (with the Samsung fallback).
