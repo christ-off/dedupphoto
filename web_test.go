@@ -83,3 +83,29 @@ func TestWebRescan(t *testing.T) {
 	}
 	lib.WaitScan()
 }
+
+func TestWebImageOnlyServesLibraryPhotos(t *testing.T) {
+	lib, root, _ := newTestLibrary(t, contentHasher)
+	a := writeFile(t, filepath.Join(root, "a.jpg"), "same")
+	secret := writeFile(t, filepath.Join(t.TempDir(), "secret.jpg"), "private")
+	if err := lib.Rescan(); err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(newMux(lib))
+	defer srv.Close()
+
+	for path, want := range map[string]int{
+		a:             http.StatusOK,
+		secret:        http.StatusNotFound,
+		"/etc/passwd": http.StatusNotFound,
+		root + "/../" + filepath.Base(filepath.Dir(secret)) + "/secret.jpg": http.StatusNotFound,
+	} {
+		res, err := http.Get(srv.URL + "/image?path=" + url.QueryEscape(path))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res.StatusCode != want {
+			t.Errorf("GET /image?path=%s: %v, want %d", path, res.Status, want)
+		}
+	}
+}

@@ -52,6 +52,10 @@ func newMux(lib *Library) *http.ServeMux {
 			http.Error(w, "missing file path", http.StatusBadRequest)
 			return
 		}
+		if !lib.indexed(path) {
+			http.Error(w, ErrNotInLibrary.Error(), http.StatusNotFound)
+			return
+		}
 		mimeType := mime.TypeByExtension(filepath.Ext(path))
 		if mimeType == "" {
 			http.Error(w, "unsupported file type", http.StatusBadRequest)
