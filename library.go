@@ -43,27 +43,34 @@ type ScanStatus struct {
 	Generation int  `json:"generation"` // increments each time a scan's results go live
 }
 
+// photo is a file found by a scan.
+type photo struct {
+	path string
+	hash uint64
+}
+
 // index maps fingerprints to photos, and photos back to their fingerprint.
 type index struct {
 	byHash map[uint64][]string
-	byPath map[string]uint64
+	byPath map[string]photo
 }
 
 func newIndex() *index {
-	return &index{byHash: map[uint64][]string{}, byPath: map[string]uint64{}}
+	return &index{byHash: map[uint64][]string{}, byPath: map[string]photo{}}
 }
 
 func (ix *index) add(path string, hash uint64) {
 	ix.remove(path)
-	ix.byPath[path] = hash
+	ix.byPath[path] = photo{path: path, hash: hash}
 	ix.byHash[hash] = append(ix.byHash[hash], path)
 }
 
 func (ix *index) remove(path string) {
-	hash, ok := ix.byPath[path]
+	p, ok := ix.byPath[path]
 	if !ok {
 		return
 	}
+	hash := p.hash
 	delete(ix.byPath, path)
 	files := ix.byHash[hash]
 	for i, f := range files {
@@ -179,30 +186,7 @@ func (l *Library) scan(done chan struct{}) {
 	defer close(done)
 	log.Printf("scanning %s", l.root)
 
-	var photos []string
-	err := filepath.WalkDir(l.root, func(path string, d fs.DirEntry, err error) error {
-		if err != nil {
-			log.Printf("skip %s: %v", path, err)
-			if d != nil && d.IsDir() && path != l.root {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		if d.IsDir() {
-			if l.skipDir(path) {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		if d.Type().IsRegular() && isImageFile(path) {
-			photos = append(photos, path)
-		}
-		return nil
-	})
-	if err != nil {
-		log.Printf("scan of %s failed: %v", l.root, err)
-	}
-
+	photos := l.listPhotos()
 	l.mu.Lock()
 	l.status.Total = len(photos)
 	l.mu.Unlock()
@@ -210,8 +194,7 @@ func (l *Library) scan(done chan struct{}) {
 	fresh := newIndex()
 	skipped := 0
 	for i, path := range photos {
-		hash, err := l.fingerprint(path)
-		if err != nil {
+		if hash, err := l.fingerprint(path); err != nil {
 			skipped++
 			log.Printf("skip image %s: %v", path, err)
 		} else {
@@ -222,7 +205,40 @@ func (l *Library) scan(done chan struct{}) {
 		l.mu.Unlock()
 	}
 
+	l.publish(fresh)
+	log.Printf("scan done: %d images, %d skipped", len(photos), skipped)
+}
+
+// listPhotos walks the library and returns every photo to fingerprint.
+func (l *Library) listPhotos() []string {
+	var photos []string
+	err := filepath.WalkDir(l.root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			log.Printf("skip %s: %v", path, err)
+			if d != nil && d.IsDir() && path != l.root {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if d.IsDir() && l.skipDir(path) {
+			return filepath.SkipDir
+		}
+		if d.Type().IsRegular() && isImageFile(path) {
+			photos = append(photos, path)
+		}
+		return nil
+	})
+	if err != nil {
+		log.Printf("scan of %s failed: %v", l.root, err)
+	}
+	return photos
+}
+
+// publish replays the changes made during the scan onto its results, then
+// makes them the live results.
+func (l *Library) publish(fresh *index) {
 	l.mu.Lock()
+	defer l.mu.Unlock()
 	for _, c := range l.journal {
 		if c.remove {
 			fresh.remove(c.path)
@@ -234,8 +250,6 @@ func (l *Library) scan(done chan struct{}) {
 	l.idx = fresh
 	l.status.Scanning = false
 	l.status.Generation++
-	l.mu.Unlock()
-	log.Printf("scan done: %d images, %d skipped", len(photos), skipped)
 }
 
 // record applies a change to the live results, and to the running scan's results.
@@ -268,16 +282,25 @@ func (l *Library) Forget(path string) {
 	l.record(change{path: path, remove: true})
 }
 
-func (l *Library) indexed(path string) bool {
+// lookup returns the path of a photo found by the scan. Callers use the
+// returned path, never the one they were given, so a request can only ever
+// reach files the scan found.
+func (l *Library) lookup(path string) (string, bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	_, ok := l.idx.byPath[path]
+	p, ok := l.idx.byPath[path]
+	return p.path, ok
+}
+
+func (l *Library) indexed(path string) bool {
+	_, ok := l.lookup(path)
 	return ok
 }
 
 // Delete moves a photo to the trash bin, or removes it when there is none.
-func (l *Library) Delete(path string) error {
-	if !l.indexed(path) {
+func (l *Library) Delete(requested string) error {
+	path, ok := l.lookup(requested)
+	if !ok {
 		return ErrNotInLibrary
 	}
 	if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {

@@ -64,30 +64,8 @@ func watchFolder(ctx context.Context, lib *Library, quiet time.Duration, ready c
 		close(ready)
 	}
 
-	var mu sync.Mutex
-	pending := map[string]*time.Timer{}
-	defer func() {
-		mu.Lock()
-		for _, t := range pending {
-			t.Stop()
-		}
-		mu.Unlock()
-	}()
-
-	settle := func(path string) {
-		mu.Lock()
-		delete(pending, path)
-		mu.Unlock()
-		info, err := os.Stat(path)
-		if err != nil || !info.Mode().IsRegular() {
-			return
-		}
-		if err := lib.AddFile(path); err != nil {
-			log.Printf("skip image %s: %v", path, err)
-			return
-		}
-		log.Printf("new or changed photo: %s", path)
-	}
+	p := &pendingPhotos{lib: lib, quiet: quiet, timers: map[string]*time.Timer{}}
+	defer p.stopAll()
 
 	for {
 		select {
@@ -97,33 +75,80 @@ func watchFolder(ctx context.Context, lib *Library, quiet time.Duration, ready c
 			if !ok {
 				return fmt.Errorf("folder watcher closed unexpectedly")
 			}
-			path := filepath.Clean(event.Name)
-			if !lib.watchable(path) {
-				continue
-			}
-			mu.Lock()
-			if event.Has(fsnotify.Remove) || event.Has(fsnotify.Rename) {
-				if t, ok := pending[path]; ok {
-					t.Stop()
-					delete(pending, path)
-				}
-				mu.Unlock()
-				lib.Forget(path)
-				continue
-			}
-			if event.Has(fsnotify.Create) || event.Has(fsnotify.Write) {
-				if t, ok := pending[path]; ok {
-					t.Reset(quiet)
-				} else {
-					pending[path] = time.AfterFunc(quiet, func() { settle(path) })
-				}
-			}
-			mu.Unlock()
+			p.handle(event)
 		case err, ok := <-watcher.Errors:
 			if !ok {
 				return fmt.Errorf("folder watcher closed unexpectedly")
 			}
 			log.Printf("folder watcher error: %v", err)
 		}
+	}
+}
+
+// pendingPhotos holds photos that are still being written, each with a timer
+// that fires once the photo has had no writes for the quiet period.
+type pendingPhotos struct {
+	lib    *Library
+	quiet  time.Duration
+	mu     sync.Mutex
+	timers map[string]*time.Timer
+}
+
+func (p *pendingPhotos) handle(event fsnotify.Event) {
+	path := filepath.Clean(event.Name)
+	if !p.lib.watchable(path) {
+		return
+	}
+	switch {
+	case event.Has(fsnotify.Remove) || event.Has(fsnotify.Rename):
+		p.cancel(path)
+		p.lib.Forget(path)
+	case event.Has(fsnotify.Create) || event.Has(fsnotify.Write):
+		p.wait(path)
+	}
+}
+
+// wait (re)starts the quiet period of a photo.
+func (p *pendingPhotos) wait(path string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if t, ok := p.timers[path]; ok {
+		t.Reset(p.quiet)
+		return
+	}
+	p.timers[path] = time.AfterFunc(p.quiet, func() { p.settle(path) })
+}
+
+func (p *pendingPhotos) cancel(path string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if t, ok := p.timers[path]; ok {
+		t.Stop()
+		delete(p.timers, path)
+	}
+}
+
+// settle fingerprints a photo that has stopped changing. A file that can't be
+// read is logged and skipped; the watcher keeps going.
+func (p *pendingPhotos) settle(path string) {
+	p.mu.Lock()
+	delete(p.timers, path)
+	p.mu.Unlock()
+	info, err := os.Stat(path)
+	if err != nil || !info.Mode().IsRegular() {
+		return
+	}
+	if err := p.lib.AddFile(path); err != nil {
+		log.Printf("skip image %s: %v", path, err)
+		return
+	}
+	log.Printf("new or changed photo: %s", path)
+}
+
+func (p *pendingPhotos) stopAll() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for _, t := range p.timers {
+		t.Stop()
 	}
 }

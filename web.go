@@ -47,12 +47,8 @@ func newMux(lib *Library) *http.ServeMux {
 	})
 
 	mux.HandleFunc("GET /image", func(w http.ResponseWriter, r *http.Request) {
-		path := r.URL.Query().Get("path")
-		if path == "" {
-			http.Error(w, "missing file path", http.StatusBadRequest)
-			return
-		}
-		if !lib.indexed(path) {
+		path, ok := lib.lookup(r.URL.Query().Get("path"))
+		if !ok {
 			http.Error(w, ErrNotInLibrary.Error(), http.StatusNotFound)
 			return
 		}
