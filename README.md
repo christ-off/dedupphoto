@@ -1,5 +1,8 @@
 # Photo Deduplicator
 
+[![Quality Gate Status](https://sonarcloud.io/api/project_badges/measure?project=christ-off_dedupphoto&metric=alert_status)](https://sonarcloud.io/summary/new_code?id=christ-off_dedupphoto)
+[![Security Rating](https://sonarcloud.io/api/project_badges/measure?project=christ-off_dedupphoto&metric=security_rating)](https://sonarcloud.io/summary/new_code?id=christ-off_dedupphoto)
+
 Photo Deduplicator is a tool designed to assist Synology NAS users in deduplicating photos, a feature not inherently provided by Synology Photo. This tool leverages the PHash algorithm for accurate deduplication while ensuring safety by not auto-deleting photos, instead offering a web server for manual deletion.
 
 ## Features
