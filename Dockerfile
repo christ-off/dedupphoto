@@ -1,5 +1,5 @@
 # Start from a Golang image to compile the application
-FROM golang:1.22 AS builder
+FROM golang:1.27.5@sha256:3e9fdd830830e9c6005d172aefd8a14aa1fd193c9975c6cb244b7810173f6d1a AS builder
 
 # Set the Current Working Directory inside the container
 WORKDIR /go/src/app

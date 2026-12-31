@@ -1,0 +1,23 @@
+version: 2
+updates:
+  # Weekly: proposes pull requests that move each pinned action to a newer release,
+  # updating both the commit SHA and the version comment.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      github-actions:
+        patterns: ["*"]
+
+  # Proposes pull requests for the Go version used to build the image,
+  # updating both the tag and its digest.
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+
+  - package-ecosystem: gomod
+    directory: /
+    schedule:
+      interval: weekly

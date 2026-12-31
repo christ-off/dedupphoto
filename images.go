@@ -1,14 +1,17 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"image"
+	"log"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
-	"github.com/corona10/goimagehash" // Import the goimagehash library
+	"github.com/corona10/goimagehash"
 	"github.com/fsnotify/fsnotify"
 )
 
@@ -26,7 +29,6 @@ func isImageFile(path string) bool {
 }
 
 // calculateHash calculates the perceptual hash of an image file
-// calculateHash calculates the average hash of an image file
 func calculateHash(filePath string) (uint64, error) {
 	file, err := os.Open(filePath)
 	if err != nil {
@@ -38,127 +40,115 @@ func calculateHash(filePath string) (uint64, error) {
 	if err != nil {
 		return 0, fmt.Errorf("fail to decode image %s: %v", filePath, err)
 	}
-	// TODO(happyz): replace below with more accurate model.
-	// Here we use phash algorithm to detect image diff.
-	// No accuracy data is found but a few tests show it works well.
 	hash, err := goimagehash.PerceptionHash(img)
 	if err != nil {
 		return 0, err
 	}
-
 	return hash.GetHash(), nil
 }
 
-// duplicatedImageFinder walks through a given folder in Config and creates a hash map for each image
-func duplicatedImageFinder(config Config) error {
-	count := uint64(0)
-	countSkipped := uint64(0)
-
-	err := filepath.Walk(config.Folder, func(path string, info os.FileInfo, err error) error {
-		if err != nil {
-			return err
-		}
-
-		// Skip "@eaDir" directories in Synology NAS
-		if info.IsDir() && info.Name() == "@eaDir" {
-			return filepath.SkipDir
-		}
-
-		// Skip hidden directories
-		if info.IsDir() && strings.HasPrefix(info.Name(), ".") {
-			return filepath.SkipDir
-		}
-
-		if info.IsDir() && !config.IsRecursive && path != config.Folder {
-			return filepath.SkipDir
-		}
-
-		if info.IsDir() {
-			fmt.Printf("searching in folder: %s\n", info.Name())
-		}
-
-		if !info.IsDir() && isImageFile(path) {
-			fullPath, err := filepath.Abs(path) // Get absolute path
-			if err != nil {
-				return err
-			}
-			hash, err := calculateHash(fullPath)
-			count += 1
-
-			if err != nil {
-				countSkipped += 1
-				fmt.Println(fmt.Errorf("skip image %s due to error: %v", fullPath, err))
-				return nil
-			}
-
-			mu.Lock()
-			imageHashes[hash] = append(imageHashes[hash], fullPath)
-			mu.Unlock()
-
-			// print if already identified as a duplicate
-			if len(imageHashes[hash]) > 1 {
-				fmt.Printf("%dth image seems to be a new duplicate: %s\n", count, fullPath)
-			}
-		}
-		return nil
-	})
-
-	if err != nil {
-		return err
-	}
-
-	fmt.Println("went through in total", count, "images, skipped", countSkipped)
-
-	return nil
-}
-
-func folderMonitor(config Config) error {
+// watchFolder follows photos added, changed, removed or renamed in the top
+// library folder (subfolders are covered by scans, see docs/adr/0001). A photo
+// is read once it has had no writes for the quiet period. ready, if not nil, is
+// closed once the watch is active.
+func watchFolder(ctx context.Context, lib *Library, quiet time.Duration, ready chan<- struct{}) error {
 	watcher, err := fsnotify.NewWatcher()
 	if err != nil {
 		return err
 	}
 	defer watcher.Close()
-
-	err = watcher.Add(config.Folder)
-	if err != nil {
+	if err := watcher.Add(lib.root); err != nil {
 		return err
 	}
+	if ready != nil {
+		close(ready)
+	}
+
+	p := &pendingPhotos{lib: lib, quiet: quiet, timers: map[string]*time.Timer{}}
+	defer p.stopAll()
+
 	for {
 		select {
+		case <-ctx.Done():
+			return nil
 		case event, ok := <-watcher.Events:
 			if !ok {
-				return fmt.Errorf("folderMonitor() watcher closed unexpectedly")
+				return fmt.Errorf("folder watcher closed unexpectedly")
 			}
-			if event.Op&fsnotify.Create == fsnotify.Create {
-				time.Sleep(time.Second) // wait for the file to be fully written
-
-				fullPath, err := filepath.Abs(event.Name) // Get absolute path
-				if err != nil {
-					return err
-				}
-				fmt.Println("found a new file added", fullPath)
-
-				hash, err := calculateHash(fullPath)
-
-				if err != nil {
-					fmt.Println(fmt.Errorf("skip image %s due to error: %v", fullPath, err))
-					return nil
-				}
-
-				mu.Lock()
-				imageHashes[hash] = append(imageHashes[hash], fullPath)
-				mu.Unlock()
-
-				// print if already identified as a duplicate
-				if len(imageHashes[hash]) > 1 {
-					fmt.Println("the image seems to be a new duplicate")
-				}
-			}
+			p.handle(event)
 		case err, ok := <-watcher.Errors:
 			if !ok {
-				return fmt.Errorf("folderMonitor() watcher closed unexpectedly")
+				return fmt.Errorf("folder watcher closed unexpectedly")
 			}
-			fmt.Println("folderMonitor() error:", err)
+			log.Printf("folder watcher error: %v", err)
 		}
+	}
+}
+
+// pendingPhotos holds photos that are still being written, each with a timer
+// that fires once the photo has had no writes for the quiet period.
+type pendingPhotos struct {
+	lib    *Library
+	quiet  time.Duration
+	mu     sync.Mutex
+	timers map[string]*time.Timer
+}
+
+func (p *pendingPhotos) handle(event fsnotify.Event) {
+	path := filepath.Clean(event.Name)
+	if !p.lib.watchable(path) {
+		return
+	}
+	switch {
+	case event.Has(fsnotify.Remove) || event.Has(fsnotify.Rename):
+		p.cancel(path)
+		p.lib.Forget(path)
+	case event.Has(fsnotify.Create) || event.Has(fsnotify.Write):
+		p.wait(path)
+	}
+}
+
+// wait (re)starts the quiet period of a photo.
+func (p *pendingPhotos) wait(path string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if t, ok := p.timers[path]; ok {
+		t.Reset(p.quiet)
+		return
+	}
+	p.timers[path] = time.AfterFunc(p.quiet, func() { p.settle(path) })
+}
+
+func (p *pendingPhotos) cancel(path string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if t, ok := p.timers[path]; ok {
+		t.Stop()
+		delete(p.timers, path)
+	}
+}
+
+// settle fingerprints a photo that has stopped changing. A file that can't be
+// read is logged and skipped; the watcher keeps going.
+func (p *pendingPhotos) settle(path string) {
+	p.mu.Lock()
+	delete(p.timers, path)
+	p.mu.Unlock()
+	info, err := os.Stat(path)
+	if err != nil || !info.Mode().IsRegular() {
+		return
+	}
+	if err := p.lib.AddFile(path); err != nil {
+		log.Printf("skip image %s: %v", path, err)
+		return
+	}
+	log.Printf("new or changed photo: %s", path)
+}
+
+func (p *pendingPhotos) stopAll() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for _, t := range p.timers {
+		t.Stop()
 	}
 }

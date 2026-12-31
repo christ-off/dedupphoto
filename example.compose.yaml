@@ -1,4 +1,3 @@
-version: "3.9"
 
 networks:
   dedupphoto:
@@ -6,10 +5,13 @@ networks:
 
 services:
   dedupphoto:
-    image: happyzyz/dedupphoto:latest
+    image: christophec/dedupphoto:latest
     ports:
       - "8989:8888"
     restart: on-failure:5
+    mem_limit: 512m
+    environment:
+      - GOMEMLIMIT=400MiB # keeps Go well under mem_limit
     volumes:
       - <some volume>:/myfolder:rw
       - <some volume>:/mytrashbin:rw
