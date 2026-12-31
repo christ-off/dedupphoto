@@ -19,3 +19,7 @@ _Avoid_: Original, master, survivor
 **Trash Bin**:
 The place removed photos go instead of being deleted, laid out with the same folder structure they had in the library so they can be restored.
 _Avoid_: Recycle bin, trash folder, archive
+
+**Capture Date**:
+The date and time a photo was taken, as recorded inside the photo itself (its EXIF original date/time). A photo without one has no Capture Date; the date of the file on disk is never used in its place.
+_Avoid_: Creation date, created, taken date, file date

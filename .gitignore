@@ -27,3 +27,7 @@ Temporary Items
 .apdisk
 
 /.idea/
+
+# HEIC samples for local testing only: not redistributable or carrying personal data (see issue #7)
+/temp_heic/
+/sample_heic/
