@@ -30,7 +30,7 @@ To use Photo Deduplicator on your Synology NAS, follow these steps:
 1. Start the Photo Deduplicator container.
 1. Access the web server provided by Photo Deduplicator (example: `http://<nas-ip>:8989`)
 1. Manually review and delete duplicate photos as needed by clicking each hash value to load and show photos.
-1. (v0.2) Alternatively, you can click the "Delete All" button to automatically delete all detected duplicates, keeping only the one with the largest file size.
+1. (v0.2) Alternatively, you can click the "Delete All" button to remove all detected duplicates, keeping only the one with the largest file size. It asks for confirmation first, with the number of photos it will remove. A Duplicate Group always keeps at least one photo.
 
 Note: Each image takes around 300ms to process, and the page shows an estimate of the time left. You do not have to wait for all images to go through: after a start, duplicates appear as they are found (reload the page to see new ones). During a **Rescan**, the previous results stay on the page until the new ones are ready.
 

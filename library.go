@@ -27,6 +27,7 @@ type Hasher func(path string) (uint64, error)
 var (
 	ErrScanInProgress = errors.New("a scan is already running")
 	ErrNotInLibrary   = errors.New("photo is not in the library")
+	ErrLastPhoto      = errors.New("this is the last photo of its Duplicate Group, it is kept")
 )
 
 // Group is a Duplicate Group as shown in the web page.
@@ -105,7 +106,8 @@ type Library struct {
 	recursive bool
 	hash      Hasher
 
-	hashMu sync.Mutex // fingerprint one photo at a time, to keep memory low
+	hashMu   sync.Mutex // fingerprint one photo at a time, to keep memory low
+	deleteMu sync.Mutex // one delete at a time, so a group always keeps a photo
 
 	now func() time.Time
 
@@ -330,9 +332,14 @@ func (l *Library) Delete(requested string) error {
 	if !ok {
 		return ErrNotInLibrary
 	}
+	l.deleteMu.Lock()
+	defer l.deleteMu.Unlock()
 	if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {
 		l.Forget(path)
 		return fmt.Errorf("photo no longer exists: %s", path)
+	}
+	if !l.anotherPhotoExists(path) {
+		return fmt.Errorf("%w: %s", ErrLastPhoto, path)
 	}
 	if l.trash == "" {
 		if err := os.Remove(path); err != nil {
@@ -346,42 +353,64 @@ func (l *Library) Delete(requested string) error {
 	return nil
 }
 
-// DeleteAllDuplicates keeps the largest existing photo of every Duplicate Group
-// (the Keeper) and removes the others. It keeps going after a failure.
-func (l *Library) DeleteAllDuplicates() error {
-	var errs []error
-	for _, g := range l.Groups() {
-		var keeper string
-		var keeperSize int64 = -1
-		var present []string
-		for _, f := range g.Files {
-			info, err := os.Stat(f)
-			if err != nil {
-				l.Forget(f)
-				continue
-			}
-			present = append(present, f)
-			if info.Size() > keeperSize {
-				keeper, keeperSize = f, info.Size()
-			}
-		}
-		if len(present) < 2 {
+// anotherPhotoExists reports whether another photo of the same Duplicate
+// Group is still on disk.
+func (l *Library) anotherPhotoExists(path string) bool {
+	l.mu.Lock()
+	p := l.idx.byPath[path]
+	others := append([]string(nil), l.idx.byHash[p.hash]...)
+	l.mu.Unlock()
+	for _, f := range others {
+		if f == path {
 			continue
 		}
-		for _, f := range present {
-			if f == keeper {
-				continue
-			}
-			if _, err := os.Stat(keeper); err != nil {
-				errs = append(errs, fmt.Errorf("keeper %s disappeared, group left as is", keeper))
-				break
-			}
-			if err := l.Delete(f); err != nil {
-				errs = append(errs, err)
-			}
+		if _, err := os.Stat(f); err == nil {
+			return true
 		}
 	}
-	return errors.Join(errs...)
+	return false
+}
+
+// DeleteAllDuplicates keeps the largest existing photo of every Duplicate Group
+// (the Keeper) and removes the others. It keeps going after a failure, and
+// returns how many photos it removed along with every failure.
+func (l *Library) DeleteAllDuplicates() (removed int, err error) {
+	var errs []error
+	for _, g := range l.Groups() {
+		_, others := l.pickKeeper(g.Files)
+		for _, f := range others {
+			if err := l.Delete(f); err != nil {
+				errs = append(errs, err)
+				continue
+			}
+			removed++
+		}
+	}
+	return removed, errors.Join(errs...)
+}
+
+// pickKeeper returns the largest existing photo of a group, and the other
+// existing photos. Photos that no longer exist are forgotten.
+func (l *Library) pickKeeper(files []string) (keeper string, others []string) {
+	var keeperSize int64 = -1
+	var present []string
+	for _, f := range files {
+		info, err := os.Stat(f)
+		if err != nil {
+			l.Forget(f)
+			continue
+		}
+		present = append(present, f)
+		if info.Size() > keeperSize {
+			keeper, keeperSize = f, info.Size()
+		}
+	}
+	for _, f := range present {
+		if f != keeper {
+			others = append(others, f)
+		}
+	}
+	return keeper, others
 }
 
 // Groups returns every Duplicate Group, in a stable order.

@@ -190,7 +190,7 @@ func TestDeleteAllKeepsLargestExistingPhoto(t *testing.T) {
 	}
 	os.Remove(gone) // removed outside the tool, not noticed
 
-	if err := lib.DeleteAllDuplicates(); err != nil {
+	if _, err := lib.DeleteAllDuplicates(); err != nil {
 		t.Fatal(err)
 	}
 	if !exists(big) {
@@ -212,7 +212,7 @@ func TestDeleteAllSkipsGroupWithOnlyOneExistingPhoto(t *testing.T) {
 		t.Fatal(err)
 	}
 	os.Remove(b)
-	if err := lib.DeleteAllDuplicates(); err != nil {
+	if _, err := lib.DeleteAllDuplicates(); err != nil {
 		t.Fatal(err)
 	}
 	if !exists(a) {
@@ -321,5 +321,43 @@ func TestStatusEstimatesTimeLeft(t *testing.T) {
 	lib.WaitScan()
 	if st := lib.Status(); st.SecondsLeft != 0 {
 		t.Fatalf("no time left once done, got %+v", st)
+	}
+}
+
+func TestDeleteRefusesLastPhotoOfGroup(t *testing.T) {
+	lib, root, _ := newTestLibrary(t, contentHasher)
+	a := writeFile(t, filepath.Join(root, "a.jpg"), "same")
+	b := writeFile(t, filepath.Join(root, "b.jpg"), "same")
+	if err := lib.Rescan(); err != nil {
+		t.Fatal(err)
+	}
+	if err := lib.Delete(a); err != nil {
+		t.Fatal(err)
+	}
+	if err := lib.Delete(b); !errors.Is(err, ErrLastPhoto) {
+		t.Fatalf("err = %v, want ErrLastPhoto", err)
+	}
+	if !exists(b) {
+		t.Fatal("the last photo of the group was removed")
+	}
+}
+
+func TestConcurrentDeletesKeepOnePhoto(t *testing.T) {
+	for i := 0; i < 20; i++ {
+		lib, root, _ := newTestLibrary(t, contentHasher)
+		a := writeFile(t, filepath.Join(root, "a.jpg"), "same")
+		b := writeFile(t, filepath.Join(root, "b.jpg"), "same")
+		if err := lib.Rescan(); err != nil {
+			t.Fatal(err)
+		}
+		var wg sync.WaitGroup
+		for _, p := range []string{a, b} {
+			wg.Add(1)
+			go func(p string) { defer wg.Done(); lib.Delete(p) }(p)
+		}
+		wg.Wait()
+		if !exists(a) && !exists(b) {
+			t.Fatal("two deletes at once removed every photo of the group")
+		}
 	}
 }

@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -107,5 +108,58 @@ func TestWebImageOnlyServesLibraryPhotos(t *testing.T) {
 		if res.StatusCode != want {
 			t.Errorf("GET /image?path=%s: %v, want %d", path, res.Status, want)
 		}
+	}
+}
+
+func TestWebDeleteAllButtonKnowsWhatItWillRemove(t *testing.T) {
+	lib, root, _ := newTestLibrary(t, contentHasher)
+	writeFile(t, filepath.Join(root, "a.jpg"), "same")
+	writeFile(t, filepath.Join(root, "b.jpg"), "same")
+	writeFile(t, filepath.Join(root, "c.jpg"), "same")
+	writeFile(t, filepath.Join(root, "d.jpg"), "other")
+	writeFile(t, filepath.Join(root, "e.jpg"), "other")
+	if err := lib.Rescan(); err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(newMux(lib))
+	defer srv.Close()
+
+	res, err := http.Get(srv.URL + "/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(res.Body)
+	// 2 groups: 3 photos keep 1, 2 photos keep 1 -> 3 removed, into the trash bin
+	for _, want := range []string{`data-remove-count="3"`, `data-has-trash="true"`} {
+		if !strings.Contains(string(body), want) {
+			t.Errorf("index page missing %s", want)
+		}
+	}
+}
+
+func TestWebDeleteAllReportsPartialFailure(t *testing.T) {
+	lib, root, trash := newTestLibrary(t, contentHasher)
+	writeFile(t, filepath.Join(root, "keep.jpg"), "same")
+	writeFile(t, filepath.Join(root, "x", "keep.jpg"), "same")
+	writeFile(t, filepath.Join(root, "y", "keep.jpg"), "same")
+	writeFile(t, filepath.Join(trash, "y", "keep.jpg"), "already trashed") // clash
+	if err := lib.Rescan(); err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(newMux(lib))
+	defer srv.Close()
+
+	req, _ := http.NewRequest(http.MethodDelete, srv.URL+"/autodelete", nil)
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var body struct {
+		Removed int      `json:"removed"`
+		Failed  []string `json:"failed"`
+	}
+	json.NewDecoder(res.Body).Decode(&body)
+	if res.StatusCode != http.StatusOK || body.Removed != 1 || len(body.Failed) != 1 {
+		t.Fatalf("got %v %+v, want 200 with 1 removed and 1 failure", res.Status, body)
 	}
 }
