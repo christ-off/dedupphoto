@@ -1,0 +1,11 @@
+version: 2
+updates:
+  # Proposes pull requests that move each pinned action to a newer release,
+  # updating both the commit SHA and the version comment.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      github-actions:
+        patterns: ["*"]
