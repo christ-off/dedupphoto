@@ -39,14 +39,23 @@
         .error-message {
             color: red;
         }
+
+        .scan-status {
+            margin-bottom: 10px;
+        }
     </style>
 </head>
 
 <body>
     <h1>Duplicated Files</h1>
+    <div class="scan-status">
+        <button class="rescan-button" {{ if .Status.Scanning }}disabled{{ end }}>Rescan</button>
+        <span id="scanProgress"></span>
+        <a id="reloadLink" class="hidden" href="">New results are ready: reload</a>
+    </div>
     <button class="delete-all-button">Delete All</button>
     <ul id="hashList">
-        {{ range $index, $data := . }}
+        {{ range $index, $data := .Groups }}
         <li>
             <b>Hash:</b> <span class="hash">{{ $data.Hash }}</span>
             <ul class="hidden">
@@ -88,11 +97,8 @@
                     var fileElement = button.parentElement;
                     var fileAnchor = fileElement.querySelector("a");
                     var filePath = fileAnchor.textContent.trim();
-                    var hashElement = fileElement.parentElement.parentElement;
-                    var hashAnchor = hashElement.querySelector(".hash");
-                    var hashValue = hashAnchor.textContent.trim();
                     var responseDiv = fileElement.querySelector(".response");
-                    deleteFile(filePath, hashValue, responseDiv);
+                    deleteFile(filePath, responseDiv);
                 });
             });
 
@@ -100,6 +106,56 @@
             deleteAllButton.addEventListener("click", function () {
                 deleteAllFiles();
             });
+
+            var pageGeneration = {{ .Status.Generation }};
+            var rescanButton = document.querySelector(".rescan-button");
+            var progress = document.getElementById("scanProgress");
+            var reloadLink = document.getElementById("reloadLink");
+
+            rescanButton.addEventListener("click", function () {
+                rescanButton.disabled = true;
+                fetch("rescan", { method: "POST" })
+                    .then(function (response) {
+                        if (!response.ok && response.status !== 409) {
+                            throw new Error(response.statusText);
+                        }
+                        pollStatus();
+                    })
+                    .catch(function (error) {
+                        rescanButton.disabled = false;
+                        progress.textContent = "Rescan failed: " + error.message;
+                    });
+            });
+
+            function showStatus(status) {
+                if (status.scanning) {
+                    rescanButton.disabled = true;
+                    progress.textContent = status.total
+                        ? "Scanning: " + status.done + " / " + status.total + " photos checked"
+                        : "Scanning: listing photos...";
+                    return true;
+                }
+                rescanButton.disabled = false;
+                progress.textContent = status.skipped
+                    ? status.total + " photos checked, " + status.skipped + " could not be read"
+                    : status.total + " photos checked";
+                if (status.generation !== pageGeneration) {
+                    reloadLink.classList.remove("hidden");
+                }
+                return false;
+            }
+
+            function pollStatus() {
+                fetch("status")
+                    .then(function (response) { return response.json(); })
+                    .then(function (status) {
+                        if (showStatus(status)) {
+                            setTimeout(pollStatus, 2000);
+                        }
+                    })
+                    .catch(function () { setTimeout(pollStatus, 5000); });
+            }
+            pollStatus();
 
             function fetchFiles(files) {
                 files.forEach(function (fileElement) {
@@ -130,8 +186,8 @@
                     });
             }
 
-            function deleteFile(filePath, hashValue, responseDiv) {
-                fetch("delete?hash=" + encodeURIComponent(hashValue) + "&path=" + encodeURIComponent(filePath), {
+            function deleteFile(filePath, responseDiv) {
+                fetch("delete?path=" + encodeURIComponent(filePath), {
                     method: "DELETE"
                 })
                     .then(function (response) {

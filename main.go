@@ -1,11 +1,13 @@
 package main
 
 import (
+	"context"
 	"flag"
 	"fmt"
 	_ "image/jpeg"
 	_ "image/png"
 	"log"
+	"time"
 )
 
 func parseFlags() Config {
@@ -26,7 +28,6 @@ func main() {
 
 	if config.Folder == "" {
 		log.Fatalf("input folder is empty!")
-		return
 	}
 
 	fmt.Printf("search in folder path: %s\n", config.Folder)
@@ -44,27 +45,18 @@ func main() {
 		return
 	}
 
-	errChan := make(chan error, 2)
-
-	// run concurrent web server
-	go func() {
-		errChan <- webServer(config)
-	}()
-
-	// run concurrent image finder
-	go func() {
-		errChan <- duplicatedImageFinder(config)
-	}()
-
-	// run concurrent image monitor
-	go func() {
-		errChan <- folderMonitor(config)
-	}()
-
-	// Wait for both goroutines to finish
-	for i := 0; i < 3; i++ {
-		if err := <-errChan; err != nil {
-			log.Fatalln("error:", err)
-		}
+	lib, err := NewLibrary(config, calculateHash)
+	if err != nil {
+		log.Fatalln("error:", err)
 	}
+
+	errChan := make(chan error, 2)
+	go func() { errChan <- webServer(lib) }()
+	go func() { errChan <- watchFolder(context.Background(), lib, 2*time.Second, nil) }()
+
+	if err := lib.StartRescan(); err != nil {
+		log.Fatalln("error:", err)
+	}
+
+	log.Fatalln("error:", <-errChan)
 }
