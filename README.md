@@ -35,7 +35,7 @@ The example compose file limits the container to 512 MB of memory. Photos are pr
 
 ## Releases
 
-Images are published to Docker Hub as [`christophec/dedupphoto`](https://hub.docker.com/r/christophec/dedupphoto) when a `v*` tag is pushed. A full release such as `v1.0.0` also updates `latest`. A release candidate such as `v1.0.0-rc1` is published only under its own version.
+Images are published to Docker Hub as [`christophec/dedupphoto`](https://hub.docker.com/r/christophec/dedupphoto) when a `v*` tag is pushed. A full release such as `v1.0.0` also updates `latest`. A release candidate such as `v1.0.0-rc1` is published only under its own version. Version tags are immutable on Docker Hub. Only `latest` moves.
 
 ## License
 This project is licensed under [the MIT License](https://opensource.org/license/mit). See copy of the license in this git repo.

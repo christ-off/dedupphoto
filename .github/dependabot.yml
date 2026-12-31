@@ -9,3 +9,15 @@ updates:
     groups:
       github-actions:
         patterns: ["*"]
+
+  # Proposes pull requests for the Go version used to build the image,
+  # updating both the tag and its digest.
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: monthly
+
+  - package-ecosystem: gomod
+    directory: /
+    schedule:
+      interval: monthly
