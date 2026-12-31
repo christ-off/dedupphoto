@@ -4,8 +4,8 @@ import (
 	"context"
 	"flag"
 	"fmt"
-	_ "image/jpeg"
-	_ "image/png"
+	_ "image/jpeg" // registers the JPEG decoder used by image.Decode
+	_ "image/png"  // registers the PNG decoder used by image.Decode
 	"log"
 	"time"
 )
