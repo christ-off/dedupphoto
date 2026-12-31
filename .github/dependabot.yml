@@ -1,11 +1,11 @@
 version: 2
 updates:
-  # Proposes pull requests that move each pinned action to a newer release,
+  # Weekly: proposes pull requests that move each pinned action to a newer release,
   # updating both the commit SHA and the version comment.
   - package-ecosystem: github-actions
     directory: /
     schedule:
-      interval: monthly
+      interval: weekly
     groups:
       github-actions:
         patterns: ["*"]
@@ -15,9 +15,9 @@ updates:
   - package-ecosystem: docker
     directory: /
     schedule:
-      interval: monthly
+      interval: weekly
 
   - package-ecosystem: gomod
     directory: /
     schedule:
-      interval: monthly
+      interval: weekly
