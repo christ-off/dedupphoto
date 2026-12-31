@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"time"
 )
 
 // Config holds configuration options for the program
@@ -41,6 +42,10 @@ type ScanStatus struct {
 	Total      int  `json:"total"`
 	Skipped    int  `json:"skipped"`
 	Generation int  `json:"generation"` // increments each time a scan's results go live
+	// SecondsLeft estimates the time left in the running scan, from its speed so far.
+	SecondsLeft int `json:"secondsLeft"`
+	// DuplicateGroups counts the Duplicate Groups in the live results.
+	DuplicateGroups int `json:"duplicateGroups"`
 }
 
 // photo is a file found by a scan.
@@ -102,11 +107,15 @@ type Library struct {
 
 	hashMu sync.Mutex // fingerprint one photo at a time, to keep memory low
 
-	mu       sync.Mutex
-	idx      *index
-	status   ScanStatus
-	journal  []change // changes made during the running scan
-	scanDone chan struct{}
+	now func() time.Time
+
+	mu          sync.Mutex
+	idx         *index
+	status      ScanStatus
+	journal     []change // changes made during the running scan
+	scanDone    chan struct{}
+	progressive bool      // the running scan publishes as it goes (no previous results)
+	hashStarted time.Time // when the running scan started fingerprinting
 }
 
 func NewLibrary(cfg Config, hasher Hasher) (*Library, error) {
@@ -114,7 +123,7 @@ func NewLibrary(cfg Config, hasher Hasher) (*Library, error) {
 	if err != nil {
 		return nil, err
 	}
-	lib := &Library{root: root, recursive: cfg.IsRecursive, hash: hasher, idx: newIndex()}
+	lib := &Library{root: root, recursive: cfg.IsRecursive, hash: hasher, idx: newIndex(), now: time.Now}
 	if cfg.TrashBin != "" {
 		trash, err := filepath.Abs(cfg.TrashBin)
 		if err != nil {
@@ -158,6 +167,9 @@ func (l *Library) StartRescan() error {
 	}
 	l.status = ScanStatus{Scanning: true, Generation: l.status.Generation}
 	l.journal = nil
+	// Without previous results there is nothing to keep showing, so the scan
+	// shows Duplicates as it finds them instead of all at the end.
+	l.progressive = l.status.Generation == 0
 	l.scanDone = make(chan struct{})
 	go l.scan(l.scanDone)
 	return nil
@@ -189,16 +201,26 @@ func (l *Library) scan(done chan struct{}) {
 	photos := l.listPhotos()
 	l.mu.Lock()
 	l.status.Total = len(photos)
+	l.hashStarted = l.now()
+	progressive := l.progressive
 	l.mu.Unlock()
 
 	fresh := newIndex()
+	add := fresh.add
+	if progressive {
+		add = func(path string, hash uint64) {
+			l.mu.Lock()
+			l.idx.add(path, hash)
+			l.mu.Unlock()
+		}
+	}
 	skipped := 0
 	for i, path := range photos {
 		if hash, err := l.fingerprint(path); err != nil {
 			skipped++
 			log.Printf("skip image %s: %v", path, err)
 		} else {
-			fresh.add(path, hash)
+			add(path, hash)
 		}
 		l.mu.Lock()
 		l.status.Done, l.status.Skipped = i+1, skipped
@@ -239,6 +261,14 @@ func (l *Library) listPhotos() []string {
 func (l *Library) publish(fresh *index) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	defer func() {
+		l.journal = nil
+		l.status.Scanning = false
+		l.status.Generation++
+	}()
+	if l.progressive {
+		return // results are already live, with every change applied
+	}
 	for _, c := range l.journal {
 		if c.remove {
 			fresh.remove(c.path)
@@ -246,10 +276,7 @@ func (l *Library) publish(fresh *index) {
 			fresh.add(c.path, c.hash)
 		}
 	}
-	l.journal = nil
 	l.idx = fresh
-	l.status.Scanning = false
-	l.status.Generation++
 }
 
 // record applies a change to the live results, and to the running scan's results.
@@ -377,5 +404,16 @@ func (l *Library) Groups() []Group {
 func (l *Library) Status() ScanStatus {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	return l.status
+	st := l.status
+	if st.Scanning && st.Done > 0 && st.Total > st.Done {
+		elapsed := l.now().Sub(l.hashStarted)
+		left := elapsed * time.Duration(st.Total-st.Done) / time.Duration(st.Done)
+		st.SecondsLeft = int(left.Round(time.Second) / time.Second)
+	}
+	for _, files := range l.idx.byHash {
+		if len(files) > 1 {
+			st.DuplicateGroups++
+		}
+	}
+	return st
 }

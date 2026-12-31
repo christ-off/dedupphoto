@@ -51,7 +51,7 @@
     <div class="scan-status">
         <button class="rescan-button" {{ if .Status.Scanning }}disabled{{ end }}>Rescan</button>
         <span id="scanProgress"></span>
-        <a id="reloadLink" class="hidden" href="">New results are ready: reload</a>
+        <a id="reloadLink" class="hidden" href="">reload</a>
     </div>
     <button class="delete-all-button">Delete All</button>
     <ul id="hashList">
@@ -108,6 +108,7 @@
             });
 
             var pageGeneration = {{ .Status.Generation }};
+            var pageGroups = {{ len .Groups }};
             var rescanButton = document.querySelector(".rescan-button");
             var progress = document.getElementById("scanProgress");
             var reloadLink = document.getElementById("reloadLink");
@@ -131,18 +132,37 @@
                 if (status.scanning) {
                     rescanButton.disabled = true;
                     progress.textContent = status.total
-                        ? "Scanning: " + status.done + " / " + status.total + " photos checked"
+                        ? "Scanning: " + status.done + " / " + status.total + " photos checked" + timeLeft(status)
                         : "Scanning: listing photos...";
+                    showReload(status);
                     return true;
                 }
                 rescanButton.disabled = false;
                 progress.textContent = status.skipped
                     ? status.total + " photos checked, " + status.skipped + " could not be read"
                     : status.total + " photos checked";
-                if (status.generation !== pageGeneration) {
+                showReload(status);
+                return false;
+            }
+
+            function showReload(status) {
+                if (status.generation !== pageGeneration || status.duplicateGroups !== pageGroups) {
+                    reloadLink.textContent = status.duplicateGroups + " duplicate groups found: reload";
                     reloadLink.classList.remove("hidden");
                 }
-                return false;
+            }
+
+            function timeLeft(status) {
+                if (!status.secondsLeft) {
+                    return "";
+                }
+                var minutes = Math.ceil(status.secondsLeft / 60);
+                if (minutes < 60) {
+                    return ", about " + minutes + " min left";
+                }
+                var hours = Math.floor(minutes / 60);
+                var rest = minutes % 60;
+                return ", about " + hours + " h " + (rest < 10 ? "0" : "") + rest + " left";
             }
 
             function pollStatus() {

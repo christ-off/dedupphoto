@@ -6,7 +6,9 @@ import (
 	"path/filepath"
 	"reflect"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 )
 
 func TestScanGroupsDuplicates(t *testing.T) {
@@ -259,5 +261,65 @@ func TestPerceptualHashMatchesResizedCopy(t *testing.T) {
 	}
 	if ori == other {
 		t.Error("different photo should not match")
+	}
+}
+
+func TestFirstScanShowsDuplicatesWhileRunning(t *testing.T) {
+	bh := &blockingHasher{pauseOn: "z.jpg", reached: make(chan struct{}), resume: make(chan struct{})}
+	lib, root, _ := newTestLibrary(t, bh.hash)
+	a := writeFile(t, filepath.Join(root, "a.jpg"), "same")
+	b := writeFile(t, filepath.Join(root, "b.jpg"), "same")
+	writeFile(t, filepath.Join(root, "z.jpg"), "zzz")
+
+	if err := lib.StartRescan(); err != nil {
+		t.Fatal(err)
+	}
+	<-bh.reached // a.jpg and b.jpg are fingerprinted, z.jpg is not
+
+	if got := groupFiles(lib); !reflect.DeepEqual(got, [][]string{{a, b}}) {
+		t.Fatalf("first scan should show duplicates as it finds them, got %v", got)
+	}
+	if st := lib.Status(); st.DuplicateGroups != 1 {
+		t.Fatalf("status should count 1 duplicate group, got %+v", st)
+	}
+	if err := lib.Delete(b); err != nil {
+		t.Fatal(err)
+	}
+	close(bh.resume)
+	lib.WaitScan()
+
+	if got := lib.Groups(); len(got) != 0 {
+		t.Fatalf("photo deleted during the first scan came back: %v", got)
+	}
+	if st := lib.Status(); st.Generation != 1 || st.Scanning {
+		t.Fatalf("status = %+v", st)
+	}
+}
+
+func TestStatusEstimatesTimeLeft(t *testing.T) {
+	bh := &blockingHasher{pauseOn: "c.jpg", reached: make(chan struct{}), resume: make(chan struct{})}
+	lib, root, _ := newTestLibrary(t, bh.hash)
+	t0 := time.Date(2026, 1, 1, 10, 0, 0, 0, time.UTC)
+	var clock atomic.Value
+	clock.Store(t0)
+	lib.now = func() time.Time { return clock.Load().(time.Time) }
+	for _, n := range []string{"a.jpg", "b.jpg", "c.jpg", "d.jpg"} {
+		writeFile(t, filepath.Join(root, n), n)
+	}
+
+	if err := lib.StartRescan(); err != nil {
+		t.Fatal(err)
+	}
+	<-bh.reached // a.jpg and b.jpg done, 2 photos left
+	clock.Store(t0.Add(10 * time.Second))
+
+	st := lib.Status()
+	if st.Done != 2 || st.Total != 4 || st.SecondsLeft != 10 {
+		t.Fatalf("status = %+v, want 2/4 done and 10 seconds left", st)
+	}
+	close(bh.resume)
+	lib.WaitScan()
+	if st := lib.Status(); st.SecondsLeft != 0 {
+		t.Fatalf("no time left once done, got %+v", st)
 	}
 }

@@ -29,7 +29,7 @@ To use Photo Deduplicator on your Synology NAS, follow these steps:
 1. Manually review and delete duplicate photos as needed by clicking each hash value to load and show photos.
 1. (v0.2) Alternatively, you can click the "Delete All" button to automatically delete all detected duplicates, keeping only the one with the largest file size.
 
-Note: Each image takes around 300ms to process. And you do not have to wait for all images to go through.
+Note: Each image takes around 300ms to process, and the page shows an estimate of the time left. You do not have to wait for all images to go through: after a start, duplicates appear as they are found (reload the page to see new ones). During a **Rescan**, the previous results stay on the page until the new ones are ready.
 
 The example compose file limits the container to 512 MB of memory. Photos are processed one at a time to keep memory use low.
 
