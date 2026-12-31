@@ -37,10 +37,17 @@ func newMux(lib *Library) *http.ServeMux {
 	mux := http.NewServeMux()
 
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
+		groups := lib.Groups()
+		removeCount := 0
+		for _, g := range groups {
+			removeCount += len(g.Files) - 1
+		}
 		data := struct {
-			Groups []Group
-			Status ScanStatus
-		}{lib.Groups(), lib.Status()}
+			Groups      []Group
+			Status      ScanStatus
+			RemoveCount int
+			HasTrash    bool
+		}{groups, lib.Status(), removeCount, lib.trash != ""}
 		if err := indexTemplate.Execute(w, data); err != nil {
 			log.Printf("error executing template: %v", err)
 		}
@@ -87,7 +94,7 @@ func newMux(lib *Library) *http.ServeMux {
 			writeJSON(w, http.StatusOK, map[string]string{"message": fmt.Sprintf("image %s deleted successfully", path)})
 		case errors.Is(err, ErrNotInLibrary):
 			writeJSON(w, http.StatusNotFound, map[string]string{"error": err.Error()})
-		case errors.Is(err, ErrTrashOccupied):
+		case errors.Is(err, ErrTrashOccupied), errors.Is(err, ErrLastPhoto):
 			writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
 		default:
 			log.Printf("failed to delete image %s: %v", path, err)
@@ -96,12 +103,15 @@ func newMux(lib *Library) *http.ServeMux {
 	})
 
 	mux.HandleFunc("DELETE /autodelete", func(w http.ResponseWriter, r *http.Request) {
-		if err := lib.DeleteAllDuplicates(); err != nil {
+		removed, err := lib.DeleteAllDuplicates()
+		failed := []string{}
+		if err != nil {
 			log.Printf("delete all: %v", err)
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
-			return
+			for _, e := range err.(interface{ Unwrap() []error }).Unwrap() {
+				failed = append(failed, e.Error())
+			}
 		}
-		writeJSON(w, http.StatusOK, map[string]string{"message": "images deletion operation done"})
+		writeJSON(w, http.StatusOK, map[string]any{"removed": removed, "failed": failed})
 	})
 
 	mux.HandleFunc("POST /rescan", func(w http.ResponseWriter, r *http.Request) {

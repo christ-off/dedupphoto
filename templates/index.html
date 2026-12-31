@@ -53,7 +53,7 @@
         <span id="scanProgress"></span>
         <a id="reloadLink" class="hidden" href="">reload</a>
     </div>
-    <button class="delete-all-button">Delete All</button>
+    <button class="delete-all-button" data-remove-count="{{ .RemoveCount }}" data-has-trash="{{ .HasTrash }}">Delete All</button>
     <ul id="hashList">
         {{ range $index, $data := .Groups }}
         <li>
@@ -104,7 +104,17 @@
 
             var deleteAllButton = document.querySelector(".delete-all-button");
             deleteAllButton.addEventListener("click", function () {
-                deleteAllFiles();
+                var count = Number(deleteAllButton.dataset.removeCount);
+                if (count === 0) {
+                    alert("There are no duplicates to remove.");
+                    return;
+                }
+                var where = deleteAllButton.dataset.hasTrash === "true"
+                    ? "They will be moved to the trash bin."
+                    : "There is no trash bin: they will be DELETED FOR GOOD.";
+                if (confirm("Remove " + count + " photos, keeping the largest photo of each group? " + where)) {
+                    deleteAllFiles();
+                }
             });
 
             var pageGeneration = {{ .Status.Generation }};
@@ -229,19 +239,27 @@
             }
 
             function deleteAllFiles() {
+                deleteAllButton.disabled = true;
                 fetch("autodelete", {
                     method: "DELETE"
                 })
                     .then(function (response) {
-                        if (response.ok) {
-                            location.reload(); // Refresh the page to reflect changes
-                        } else {
-                            alert("Failed to delete all files!");
+                        if (!response.ok) {
+                            throw new Error(response.statusText);
                         }
+                        return response.json();
+                    })
+                    .then(function (result) {
+                        if (result.failed.length > 0) {
+                            alert(result.removed + " photos removed. " + result.failed.length
+                                + " photos could not be removed:\n\n" + result.failed.join("\n"));
+                        }
+                        location.reload(); // show what is left, even after a partial failure
                     })
                     .catch(function (error) {
                         console.error("Error deleting all files:", error);
                         alert("Failed to delete all files! error: " + error);
+                        location.reload();
                     });
             }
         });
