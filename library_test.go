@@ -244,15 +244,15 @@ func TestAddFileReplacesChangedPhoto(t *testing.T) {
 }
 
 func TestPerceptualHashMatchesResizedCopy(t *testing.T) {
-	ori, err := calculateHash("test_images/test_ori.png")
+	ori, err := readFingerprint("test_images/test_ori.png")
 	if err != nil {
 		t.Fatal(err)
 	}
-	same, err := calculateHash("test_images/test_resize_same_format.png")
+	same, err := readFingerprint("test_images/test_resize_same_format.png")
 	if err != nil {
 		t.Fatal(err)
 	}
-	other, err := calculateHash("test_images/test_another.png")
+	other, err := readFingerprint("test_images/test_another.png")
 	if err != nil {
 		t.Fatal(err)
 	}

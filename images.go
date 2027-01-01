@@ -28,8 +28,8 @@ func isImageFile(path string) bool {
 	return false
 }
 
-// calculateHash calculates the perceptual hash of an image file
-func calculateHash(filePath string) (Fingerprint, error) {
+// readFingerprint reads the perceptual hash and dimensions of an image file
+func readFingerprint(filePath string) (Fingerprint, error) {
 	file, err := os.Open(filePath)
 	if err != nil {
 		return Fingerprint{}, fmt.Errorf("fail to open file %s: %v", filePath, err)
@@ -45,7 +45,7 @@ func calculateHash(filePath string) (Fingerprint, error) {
 		return Fingerprint{}, err
 	}
 	size := img.Bounds().Size()
-	return Fingerprint{Hash: hash.GetHash(), Width: size.X, Height: size.Y}, nil
+	return Fingerprint{Hash: hash.GetHash(), Details: Details{Width: size.X, Height: size.Y}}, nil
 }
 
 // watchFolder follows photos added, changed, removed or renamed in the top

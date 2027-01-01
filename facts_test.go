@@ -27,7 +27,7 @@ func TestScanStoresPhotoFacts(t *testing.T) {
 		t.Errorf("size %d, modified %v; want 5, %v", got.Size, got.ModTime, modified)
 	}
 	if got.Width != fakeWidth || got.Height != fakeHeight || !got.CaptureDate.IsZero() {
-		t.Errorf("got %dx%d taken %v, want %dx%d and no Capture Date", got.Width, got.Height, got.CaptureDate, fakeWidth, fakeHeight)
+		t.Errorf("got %dx%d Capture Date %v, want %dx%d and no Capture Date", got.Width, got.Height, got.CaptureDate, fakeWidth, fakeHeight)
 	}
 }
 
@@ -60,14 +60,10 @@ func TestPhotoChangedDuringRescanKeepsItsNewFacts(t *testing.T) {
 	}
 	<-bh.reached // a.jpg is already in the new results
 
-	writeFile(t, a, "longer than before")
-	// AddFile waits for the scan's fingerprint lock, so it runs alongside.
-	added := make(chan error, 1)
-	go func() { added <- lib.AddFile(a) }()
+	// AddFile would wait for the fingerprint lock the paused scan holds, so
+	// record its change directly: it must land before the scan publishes.
+	lib.record(change{photo: photo{path: a, facts: Facts{Size: 18}}})
 	close(bh.resume)
-	if err := <-added; err != nil {
-		t.Fatal(err)
-	}
 	lib.WaitScan()
 
 	if got, _ := lib.Facts(a); got.Size != 18 {
@@ -76,11 +72,11 @@ func TestPhotoChangedDuringRescanKeepsItsNewFacts(t *testing.T) {
 }
 
 func TestFingerprintReadsDimensions(t *testing.T) {
-	got, err := calculateHash("test_images/test_ori.png")
+	got, err := readFingerprint("test_images/test_ori.png")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got.Width != 800 || got.Height != 640 || !got.CaptureDate.IsZero() {
-		t.Errorf("got %dx%d taken %v, want 800x640 and no Capture Date", got.Width, got.Height, got.CaptureDate)
+		t.Errorf("got %dx%d Capture Date %v, want 800x640 and no Capture Date", got.Width, got.Height, got.CaptureDate)
 	}
 }

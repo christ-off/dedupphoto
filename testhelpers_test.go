@@ -23,7 +23,7 @@ func contentHasher(path string) (Fingerprint, error) {
 	}
 	h := fnv.New64a()
 	h.Write(data)
-	return Fingerprint{Hash: h.Sum64(), Width: fakeWidth, Height: fakeHeight}, nil
+	return Fingerprint{Hash: h.Sum64(), Details: Details{Width: fakeWidth, Height: fakeHeight}}, nil
 }
 
 func writeFile(t *testing.T, path, content string) string {

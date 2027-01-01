@@ -21,22 +21,26 @@ type Config struct {
 	DryRun      bool
 }
 
+// Details is what a Hasher reads from a photo besides its hash.
+type Details struct {
+	Width, Height int       // zero when unknown
+	CaptureDate   time.Time // zero when not read
+}
+
 // Fingerprint is what a Hasher reads from one opening of a photo.
 type Fingerprint struct {
-	Hash          uint64    // equal hashes mean Duplicates
-	Width, Height int       // zero when unknown
-	CaptureDate   time.Time // zero when the photo has no Capture Date
+	Hash uint64 // equal hashes mean Duplicates
+	Details
 }
 
 // Hasher computes the fingerprint of a photo.
 type Hasher func(path string) (Fingerprint, error)
 
-// Facts is what the index knows about a photo besides its fingerprint.
+// Facts is what the index knows about a photo to compare it with others.
 type Facts struct {
-	Size          int64
-	ModTime       time.Time
-	Width, Height int       // zero when unknown
-	CaptureDate   time.Time // zero when the photo has no Capture Date
+	Size    int64
+	ModTime time.Time
+	Details
 }
 
 var (
@@ -71,7 +75,7 @@ type photo struct {
 	facts Facts
 }
 
-// index maps fingerprints to photos, and photos back to their fingerprint.
+// index maps hashes to photo paths, and paths back to their photo.
 type index struct {
 	byHash map[uint64][]string
 	byPath map[string]photo
@@ -181,13 +185,8 @@ func (l *Library) fingerprint(path string) (photo, error) {
 	if err != nil {
 		return photo{}, err
 	}
-	return photo{path: path, hash: fp.Hash, facts: Facts{
-		Size:        info.Size(),
-		ModTime:     info.ModTime(),
-		Width:       fp.Width,
-		Height:      fp.Height,
-		CaptureDate: fp.CaptureDate,
-	}}, nil
+	facts := Facts{Size: info.Size(), ModTime: info.ModTime(), Details: fp.Details}
+	return photo{path: path, hash: fp.Hash, facts: facts}, nil
 }
 
 // StartRescan scans the whole library in the background. The previous results
