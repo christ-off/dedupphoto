@@ -1,7 +1,6 @@
 # Keep local-only and personal files out of the build context (Dockerfile runs COPY . .).
-# The HEIC sample folders hold phone photos with personal metadata (see .gitignore).
+# The HEIC sample folder holds phone photos with personal metadata (see .gitignore).
 /temp_heic/
-/sample_heic/
 .git
 /.idea/
 .DS_Store
