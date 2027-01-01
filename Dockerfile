@@ -7,7 +7,7 @@ WORKDIR /go/src/app
 # Copy the source code into the container
 COPY . .
 
-# Build the Go app statically
+# Build the Go app statically. Keep the tags the same as TAGS in the Makefile.
 RUN CGO_ENABLED=0 GOOS=linux go build -tags "nodynamic wasm2go" -a -installsuffix cgo -o /tmp/dedupphoto .
 
 # Start a new stage from scratch

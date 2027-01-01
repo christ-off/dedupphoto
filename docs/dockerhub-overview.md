@@ -27,7 +27,7 @@ services:
     restart: on-failure:5
     mem_limit: 512m
     environment:
-      - GOMEMLIMIT=400MiB
+      - GOMEMLIMIT=200MiB
     volumes:
       - /volume1/photo:/myfolder:rw
       - /volume1/docker/dedupphoto/trash:/mytrashbin:rw
@@ -56,7 +56,7 @@ The image runs `/dedupphoto --folder /myfolder --dryrun=false --trashbin /mytras
 
 ## Supported formats
 
-JPEG and PNG.
+JPEG, PNG and HEIC/HEIF.
 
 ## Tags
 

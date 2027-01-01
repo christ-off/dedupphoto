@@ -8,14 +8,19 @@ import (
 	"time"
 )
 
-// copyFixture copies a committed fixture into the test library.
-func copyFixture(t *testing.T, fixture, dest string) string {
+func readFixture(t *testing.T, fixture string) string {
 	t.Helper()
 	data, err := os.ReadFile(filepath.Join("test_images", fixture))
 	if err != nil {
 		t.Fatal(err)
 	}
-	return writeFile(t, dest, string(data))
+	return string(data)
+}
+
+// copyFixture copies a committed fixture into the test library.
+func copyFixture(t *testing.T, fixture, dest string) string {
+	t.Helper()
+	return writeFile(t, dest, readFixture(t, fixture))
 }
 
 func TestScanGroupsHEICWithItsJPEGTwin(t *testing.T) {
@@ -73,11 +78,8 @@ func TestScanReadsGenericHEIFBrand(t *testing.T) {
 
 func TestCorruptHEICIsSkippedAndUntouched(t *testing.T) {
 	lib, root, _ := newTestLibrary(t, readFingerprint)
-	data, err := os.ReadFile("test_images/twin.heic")
-	if err != nil {
-		t.Fatal(err)
-	}
-	truncated := string(data[:len(data)/2])
+	data := readFixture(t, "twin.heic")
+	truncated := data[:len(data)/2]
 	bad := writeFile(t, filepath.Join(root, "a.heic"), truncated)
 	copyFixture(t, "twin.jpg", filepath.Join(root, "b.jpg"))
 
