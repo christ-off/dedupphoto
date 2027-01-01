@@ -29,22 +29,23 @@ func isImageFile(path string) bool {
 }
 
 // calculateHash calculates the perceptual hash of an image file
-func calculateHash(filePath string) (uint64, error) {
+func calculateHash(filePath string) (Fingerprint, error) {
 	file, err := os.Open(filePath)
 	if err != nil {
-		return 0, fmt.Errorf("fail to open file %s: %v", filePath, err)
+		return Fingerprint{}, fmt.Errorf("fail to open file %s: %v", filePath, err)
 	}
 	defer file.Close()
 
 	img, _, err := image.Decode(file)
 	if err != nil {
-		return 0, fmt.Errorf("fail to decode image %s: %v", filePath, err)
+		return Fingerprint{}, fmt.Errorf("fail to decode image %s: %v", filePath, err)
 	}
 	hash, err := goimagehash.PerceptionHash(img)
 	if err != nil {
-		return 0, err
+		return Fingerprint{}, err
 	}
-	return hash.GetHash(), nil
+	size := img.Bounds().Size()
+	return Fingerprint{Hash: hash.GetHash(), Width: size.X, Height: size.Y}, nil
 }
 
 // watchFolder follows photos added, changed, removed or renamed in the top

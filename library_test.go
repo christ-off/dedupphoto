@@ -98,7 +98,7 @@ type blockingHasher struct {
 	once    sync.Once
 }
 
-func (b *blockingHasher) hash(path string) (uint64, error) {
+func (b *blockingHasher) hash(path string) (Fingerprint, error) {
 	if filepath.Base(path) == b.pauseOn {
 		b.once.Do(func() {
 			close(b.reached)
@@ -180,7 +180,7 @@ func TestDeleteMissingFileIsForgotten(t *testing.T) {
 }
 
 func TestDeleteAllKeepsLargestExistingPhoto(t *testing.T) {
-	sizeHasher := func(path string) (uint64, error) { return 1, nil } // everything matches
+	sizeHasher := func(path string) (Fingerprint, error) { return Fingerprint{Hash: 1}, nil } // everything matches
 	lib, root, trash := newTestLibrary(t, sizeHasher)
 	small := writeFile(t, filepath.Join(root, "small.jpg"), "s")
 	big := writeFile(t, filepath.Join(root, "big.jpg"), "bigger content")
@@ -205,7 +205,7 @@ func TestDeleteAllKeepsLargestExistingPhoto(t *testing.T) {
 }
 
 func TestDeleteAllSkipsGroupWithOnlyOneExistingPhoto(t *testing.T) {
-	lib, root, _ := newTestLibrary(t, func(string) (uint64, error) { return 1, nil })
+	lib, root, _ := newTestLibrary(t, func(string) (Fingerprint, error) { return Fingerprint{Hash: 1}, nil })
 	a := writeFile(t, filepath.Join(root, "a.jpg"), "a")
 	b := writeFile(t, filepath.Join(root, "b.jpg"), "bb")
 	if err := lib.Rescan(); err != nil {
@@ -256,10 +256,10 @@ func TestPerceptualHashMatchesResizedCopy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if ori != same {
-		t.Errorf("resized copy should match: %d vs %d", ori, same)
+	if ori.Hash != same.Hash {
+		t.Errorf("resized copy should match: %d vs %d", ori.Hash, same.Hash)
 	}
-	if ori == other {
+	if ori.Hash == other.Hash {
 		t.Error("different photo should not match")
 	}
 }

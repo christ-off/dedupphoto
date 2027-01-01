@@ -55,7 +55,7 @@ func TestWatcherSurvivesUnreadableFileAndFindsNextPhoto(t *testing.T) {
 func TestWatcherWaitsUntilFileStopsChanging(t *testing.T) {
 	var mu sync.Mutex
 	var hashed []string
-	lib, root, _ := newTestLibrary(t, func(p string) (uint64, error) {
+	lib, root, _ := newTestLibrary(t, func(p string) (Fingerprint, error) {
 		data, _ := os.ReadFile(p)
 		mu.Lock()
 		hashed = append(hashed, string(data))
