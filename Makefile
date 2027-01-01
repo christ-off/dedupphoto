@@ -8,6 +8,9 @@ GOGET=$(GOCMD) get
 # Binary name
 BINARY_NAME=dedupphoto
 
+# The HEIC decoder is pure Go only with these tags (docs/adr/0002).
+TAGS=-tags "nodynamic wasm2go"
+
 # Source files
 SOURCES=$(wildcard *.go)
 
@@ -21,24 +24,24 @@ all: check build
 # Every check CI runs. Run it before each commit.
 check:
 	@test -z "$$(gofmt -l .)" || { echo "gofmt needed on:"; gofmt -l .; exit 1; }
-	$(GOCMD) vet ./...
-	$(GOCMD) run $(STATICCHECK) ./...
+	$(GOCMD) vet $(TAGS) ./...
+	$(GOCMD) run $(STATICCHECK) $(TAGS) ./...
 	$(GOCMD) run $(GOCOGNIT) -over 15 .
-	$(GOTEST) -race ./...
-	$(GOCMD) run $(GOVULNCHECK) ./...
+	$(GOTEST) $(TAGS) -race ./...
+	$(GOCMD) run $(GOVULNCHECK) $(TAGS) ./...
 
 build:
-	$(GOBUILD) -o /tmp/$(BINARY_NAME) -v
+	$(GOBUILD) $(TAGS) -o /tmp/$(BINARY_NAME) -v
 
 test:
-	$(GOTEST) -v ./...
+	$(GOTEST) $(TAGS) -v ./...
 
 clean:
 	$(GOCLEAN)
 	rm -f $(BINARY_NAME)
 
 run:
-	$(GOBUILD) -o /tmp/$(BINARY_NAME) -v ./...
+	$(GOBUILD) $(TAGS) -o /tmp/$(BINARY_NAME) -v ./...
 	/tmp/$(BINARY_NAME) $(ARGS)
 
 .PHONY: all check build test clean run

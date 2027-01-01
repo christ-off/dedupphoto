@@ -8,6 +8,8 @@ import (
 	_ "image/png"  // registers the PNG decoder used by image.Decode
 	"log"
 	"time"
+
+	_ "github.com/gen2brain/heic" // registers the HEIC decoder used by image.Decode (images.go adds a brand to it)
 )
 
 func parseFlags() Config {

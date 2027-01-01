@@ -13,9 +13,16 @@ import (
 
 	"github.com/corona10/goimagehash"
 	"github.com/fsnotify/fsnotify"
+	"github.com/gen2brain/heic"
 )
 
-var extensions = []string{".jpg", ".jpeg", ".png", ".gif", ".bmp"}
+var extensions = []string{".jpg", ".jpeg", ".png", ".heic", ".heif"}
+
+// The HEIC decoder registers only the HEVC brands. A HEIF file may declare the
+// generic brand "mif1" instead.
+func init() {
+	image.RegisterFormat("heic", "????ftypmif1", heic.Decode, heic.DecodeConfig)
+}
 
 // isImageFile returns true if the given file has a valid image extension
 func isImageFile(path string) bool {

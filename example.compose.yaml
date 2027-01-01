@@ -11,7 +11,7 @@ services:
     restart: on-failure:5
     mem_limit: 512m
     environment:
-      - GOMEMLIMIT=400MiB # keeps Go well under mem_limit
+      - GOMEMLIMIT=200MiB # higher, and HEIC decoding runs out of memory (docs/adr/0002)
     volumes:
       - <some volume>:/myfolder:rw
       - <some volume>:/mytrashbin:rw
