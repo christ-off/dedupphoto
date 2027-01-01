@@ -8,7 +8,7 @@ WORKDIR /go/src/app
 COPY . .
 
 # Build the Go app statically
-RUN CGO_ENABLED=0 GOOS=linux go build -a -installsuffix cgo -o /tmp/dedupphoto .
+RUN CGO_ENABLED=0 GOOS=linux go build -tags "nodynamic wasm2go" -a -installsuffix cgo -o /tmp/dedupphoto .
 
 # Start a new stage from scratch
 FROM scratch
