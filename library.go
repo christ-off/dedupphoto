@@ -21,8 +21,27 @@ type Config struct {
 	DryRun      bool
 }
 
-// Hasher computes the fingerprint of a photo; equal fingerprints mean Duplicates.
-type Hasher func(path string) (uint64, error)
+// Details is what a Hasher reads from a photo besides its hash.
+type Details struct {
+	Width, Height int       // zero when unknown
+	CaptureDate   time.Time // zero when not read
+}
+
+// Fingerprint is what a Hasher reads from one opening of a photo.
+type Fingerprint struct {
+	Hash uint64 // equal hashes mean Duplicates
+	Details
+}
+
+// Hasher computes the fingerprint of a photo.
+type Hasher func(path string) (Fingerprint, error)
+
+// Facts is what the index knows about a photo to compare it with others.
+type Facts struct {
+	Size    int64
+	ModTime time.Time
+	Details
+}
 
 var (
 	ErrScanInProgress = errors.New("a scan is already running")
@@ -51,11 +70,12 @@ type ScanStatus struct {
 
 // photo is a file found by a scan.
 type photo struct {
-	path string
-	hash uint64
+	path  string
+	hash  uint64
+	facts Facts
 }
 
-// index maps fingerprints to photos, and photos back to their fingerprint.
+// index maps hashes to photo paths, and paths back to their photo.
 type index struct {
 	byHash map[uint64][]string
 	byPath map[string]photo
@@ -65,10 +85,10 @@ func newIndex() *index {
 	return &index{byHash: map[uint64][]string{}, byPath: map[string]photo{}}
 }
 
-func (ix *index) add(path string, hash uint64) {
-	ix.remove(path)
-	ix.byPath[path] = photo{path: path, hash: hash}
-	ix.byHash[hash] = append(ix.byHash[hash], path)
+func (ix *index) add(p photo) {
+	ix.remove(p.path)
+	ix.byPath[p.path] = p
+	ix.byHash[p.hash] = append(ix.byHash[p.hash], p.path)
 }
 
 func (ix *index) remove(path string) {
@@ -94,8 +114,7 @@ func (ix *index) remove(path string) {
 
 // change is an update made while a scan runs, replayed onto the scan's results.
 type change struct {
-	path   string
-	hash   uint64
+	photo  photo // only its path is set for a removal
 	remove bool
 }
 
@@ -153,10 +172,21 @@ func (l *Library) watchable(path string) bool {
 	return isImageFile(path) && filepath.Dir(path) == l.root
 }
 
-func (l *Library) fingerprint(path string) (uint64, error) {
+// fingerprint reads a photo into an index entry. The file is stat'ed before it
+// is read, so a later change leaves facts that no longer match the file.
+func (l *Library) fingerprint(path string) (photo, error) {
 	l.hashMu.Lock()
 	defer l.hashMu.Unlock()
-	return l.hash(path)
+	info, err := os.Stat(path)
+	if err != nil {
+		return photo{}, err
+	}
+	fp, err := l.hash(path)
+	if err != nil {
+		return photo{}, err
+	}
+	facts := Facts{Size: info.Size(), ModTime: info.ModTime(), Details: fp.Details}
+	return photo{path: path, hash: fp.Hash, facts: facts}, nil
 }
 
 // StartRescan scans the whole library in the background. The previous results
@@ -210,19 +240,19 @@ func (l *Library) scan(done chan struct{}) {
 	fresh := newIndex()
 	add := fresh.add
 	if progressive {
-		add = func(path string, hash uint64) {
+		add = func(p photo) {
 			l.mu.Lock()
-			l.idx.add(path, hash)
+			l.idx.add(p)
 			l.mu.Unlock()
 		}
 	}
 	skipped := 0
 	for i, path := range photos {
-		if hash, err := l.fingerprint(path); err != nil {
+		if p, err := l.fingerprint(path); err != nil {
 			skipped++
 			log.Printf("skip image %s: %v", path, err)
 		} else {
-			add(path, hash)
+			add(p)
 		}
 		l.mu.Lock()
 		l.status.Done, l.status.Skipped = i+1, skipped
@@ -273,9 +303,9 @@ func (l *Library) publish(fresh *index) {
 	}
 	for _, c := range l.journal {
 		if c.remove {
-			fresh.remove(c.path)
+			fresh.remove(c.photo.path)
 		} else {
-			fresh.add(c.path, c.hash)
+			fresh.add(c.photo)
 		}
 	}
 	l.idx = fresh
@@ -286,9 +316,9 @@ func (l *Library) record(c change) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if c.remove {
-		l.idx.remove(c.path)
+		l.idx.remove(c.photo.path)
 	} else {
-		l.idx.add(c.path, c.hash)
+		l.idx.add(c.photo)
 	}
 	if l.status.Scanning {
 		l.journal = append(l.journal, c)
@@ -297,18 +327,18 @@ func (l *Library) record(c change) {
 
 // AddFile fingerprints a new or changed photo.
 func (l *Library) AddFile(path string) error {
-	hash, err := l.fingerprint(path)
+	p, err := l.fingerprint(path)
 	if err != nil {
 		l.Forget(path)
 		return err
 	}
-	l.record(change{path: path, hash: hash})
+	l.record(change{photo: p})
 	return nil
 }
 
 // Forget drops a photo that is no longer in the library.
 func (l *Library) Forget(path string) {
-	l.record(change{path: path, remove: true})
+	l.record(change{photo: photo{path: path}, remove: true})
 }
 
 // lookup returns the path of a photo found by the scan. Callers use the
@@ -319,6 +349,14 @@ func (l *Library) lookup(path string) (string, bool) {
 	defer l.mu.Unlock()
 	p, ok := l.idx.byPath[path]
 	return p.path, ok
+}
+
+// Facts returns the facts of a photo found by the scan.
+func (l *Library) Facts(path string) (Facts, bool) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	p, ok := l.idx.byPath[path]
+	return p.facts, ok
 }
 
 func (l *Library) indexed(path string) bool {

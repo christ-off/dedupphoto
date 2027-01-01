@@ -8,19 +8,22 @@ import (
 	"testing"
 )
 
+// The dimensions contentHasher reports for every photo.
+const fakeWidth, fakeHeight = 4000, 3000
+
 // contentHasher is a fast fake fingerprint: files with the same bytes match.
 // A file whose content is "unreadable" fails, like a corrupt image would.
-func contentHasher(path string) (uint64, error) {
+func contentHasher(path string) (Fingerprint, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
-		return 0, err
+		return Fingerprint{}, err
 	}
 	if string(data) == "unreadable" {
-		return 0, errors.New("cannot decode image")
+		return Fingerprint{}, errors.New("cannot decode image")
 	}
 	h := fnv.New64a()
 	h.Write(data)
-	return h.Sum64(), nil
+	return Fingerprint{Hash: h.Sum64(), Details: Details{Width: fakeWidth, Height: fakeHeight}}, nil
 }
 
 func writeFile(t *testing.T, path, content string) string {

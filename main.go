@@ -45,7 +45,7 @@ func main() {
 		return
 	}
 
-	lib, err := NewLibrary(config, calculateHash)
+	lib, err := NewLibrary(config, readFingerprint)
 	if err != nil {
 		log.Fatalln("error:", err)
 	}
