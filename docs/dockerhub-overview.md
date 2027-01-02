@@ -58,6 +58,8 @@ The image runs `/dedupphoto --folder /myfolder --dryrun=false --trashbin /mytras
 
 JPEG, PNG and HEIC/HEIF.
 
+A HEIC photo too large to decode within `mem_limit` is not read, and the page counts it as "too large": over about 12 megapixels at 512 MB, 60 at 2 GB. Raise `mem_limit` to scan them.
+
 ## Tags
 
 - `latest`: the latest stable release

@@ -163,3 +163,30 @@ func TestWebDeleteAllReportsPartialFailure(t *testing.T) {
 		t.Fatalf("got %v %+v, want 200 with 1 removed and 1 failure", res.Status, body)
 	}
 }
+
+func TestWebShowsTooLargeCount(t *testing.T) {
+	lib, root, _ := newTestLibrary(t, newFingerprinter(smallCap))
+	copyFixture(t, "twin.heic", filepath.Join(root, "a.heic"))
+	if err := lib.Rescan(); err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(newMux(lib))
+	defer srv.Close()
+
+	res, err := http.Get(srv.URL + "/status")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var st map[string]any
+	if err := json.NewDecoder(res.Body).Decode(&st); err != nil || st["tooLarge"] != 1.0 {
+		t.Errorf("/status = %v (%v), want tooLarge 1", st, err)
+	}
+	res, err = http.Get(srv.URL + "/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	page, err := io.ReadAll(res.Body)
+	if err != nil || !strings.Contains(string(page), "status.tooLarge") {
+		t.Errorf("the page does not show the too large count: %v", err)
+	}
+}

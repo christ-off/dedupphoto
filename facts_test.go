@@ -72,7 +72,7 @@ func TestPhotoChangedDuringRescanKeepsItsNewFacts(t *testing.T) {
 }
 
 func TestFingerprintReadsDimensions(t *testing.T) {
-	got, err := readFingerprint("test_images/test_ori.png")
+	got, err := newFingerprinter(0)("test_images/test_ori.png")
 	if err != nil {
 		t.Fatal(err)
 	}

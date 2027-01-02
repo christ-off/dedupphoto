@@ -60,7 +60,8 @@ type ScanStatus struct {
 	Scanning   bool `json:"scanning"`
 	Done       int  `json:"done"`
 	Total      int  `json:"total"`
-	Skipped    int  `json:"skipped"`
+	Skipped    int  `json:"skipped"`    // photos that could not be read
+	TooLarge   int  `json:"tooLarge"`   // photos too large for the memory cap
 	Generation int  `json:"generation"` // increments each time a scan's results go live
 	// SecondsLeft estimates the time left in the running scan, from its speed so far.
 	SecondsLeft int `json:"secondsLeft"`
@@ -246,21 +247,27 @@ func (l *Library) scan(done chan struct{}) {
 			l.mu.Unlock()
 		}
 	}
-	skipped := 0
+	skipped, tooLarge := 0, 0
 	for i, path := range photos {
-		if p, err := l.fingerprint(path); err != nil {
-			skipped++
-			log.Printf("skip image %s: %v", path, err)
-		} else {
+		p, err := l.fingerprint(path)
+		switch {
+		case err == nil:
 			add(p)
+		case errors.Is(err, ErrTooLarge):
+			tooLarge++
+		default:
+			skipped++
+		}
+		if err != nil {
+			log.Printf("skip image %s: %v", path, err)
 		}
 		l.mu.Lock()
-		l.status.Done, l.status.Skipped = i+1, skipped
+		l.status.Done, l.status.Skipped, l.status.TooLarge = i+1, skipped, tooLarge
 		l.mu.Unlock()
 	}
 
 	l.publish(fresh)
-	log.Printf("scan done: %d images, %d skipped", len(photos), skipped)
+	log.Printf("scan done: %d images, %d skipped, %d too large", len(photos), skipped, tooLarge)
 }
 
 // listPhotos walks the library and returns every photo to fingerprint.
