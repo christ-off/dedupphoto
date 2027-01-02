@@ -7,6 +7,7 @@ import (
 	_ "image/jpeg" // registers the JPEG decoder used by image.Decode
 	_ "image/png"  // registers the PNG decoder used by image.Decode
 	"log"
+	"os"
 	"time"
 
 	_ "github.com/gen2brain/heic" // registers the HEIC decoder used by image.Decode (images.go adds a brand to it)
@@ -47,7 +48,12 @@ func main() {
 		return
 	}
 
-	lib, err := NewLibrary(config, readFingerprint)
+	memoryCap := readMemoryCap(os.DirFS("/sys/fs/cgroup"))
+	if memoryCap > 0 {
+		log.Printf("memory cap: %d MiB, larger HEIC photos are skipped", memoryCap>>20)
+	}
+
+	lib, err := NewLibrary(config, newFingerprinter(memoryCap))
 	if err != nil {
 		log.Fatalln("error:", err)
 	}

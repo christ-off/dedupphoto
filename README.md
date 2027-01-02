@@ -36,6 +36,8 @@ Note: Each image takes around 300ms to process, and the page shows an estimate o
 
 The example compose file limits the container to 512 MB of memory. Photos are processed one at a time to keep memory use low.
 
+A HEIC photo too large to decode within the container's memory limit is not read, and the page counts it as "too large". The limit follows `mem_limit`: about 12 megapixels at 512 MB and 60 megapixels at 2 GB. Raise `mem_limit` and restart to scan them. Without a memory limit, nothing is skipped as too large.
+
 ## Releases
 
 Images are published to Docker Hub as [`christophec/dedupphoto`](https://hub.docker.com/r/christophec/dedupphoto) when a `v*` tag is pushed. A full release such as `v1.0.0` also updates `latest`. A release candidate such as `v1.0.0-rc1` is published only under its own version. Version tags are immutable on Docker Hub. Only `latest` moves.

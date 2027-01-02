@@ -142,15 +142,13 @@
                 if (status.scanning) {
                     rescanButton.disabled = true;
                     progress.textContent = status.total
-                        ? "Scanning: " + status.done + " / " + status.total + " photos checked" + timeLeft(status)
+                        ? "Scanning: " + status.done + " / " + status.total + " photos checked" + notRead(status) + timeLeft(status)
                         : "Scanning: listing photos...";
                     showReload(status);
                     return true;
                 }
                 rescanButton.disabled = false;
-                progress.textContent = status.skipped
-                    ? status.total + " photos checked, " + status.skipped + " could not be read"
-                    : status.total + " photos checked";
+                progress.textContent = status.total + " photos checked" + notRead(status);
                 showReload(status);
                 return false;
             }
@@ -160,6 +158,11 @@
                     reloadLink.textContent = status.duplicateGroups + " duplicate groups found: reload";
                     reloadLink.classList.remove("hidden");
                 }
+            }
+
+            function notRead(status) {
+                var text = status.skipped ? ", " + status.skipped + " could not be read" : "";
+                return status.tooLarge ? text + ", " + status.tooLarge + " too large" : text;
             }
 
             function timeLeft(status) {

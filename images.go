@@ -35,14 +35,27 @@ func isImageFile(path string) bool {
 	return false
 }
 
+// newFingerprinter returns the Hasher that reads real photos. A HEIC too big to
+// decode within memoryCap bytes fails with ErrTooLarge. Zero means no cap.
+func newFingerprinter(memoryCap int64) Hasher {
+	return func(filePath string) (Fingerprint, error) {
+		return readFingerprint(filePath, memoryCap)
+	}
+}
+
 // readFingerprint reads the perceptual hash and dimensions of an image file
-func readFingerprint(filePath string) (Fingerprint, error) {
+func readFingerprint(filePath string, memoryCap int64) (Fingerprint, error) {
 	file, err := os.Open(filePath)
 	if err != nil {
 		return Fingerprint{}, fmt.Errorf("fail to open file %s: %v", filePath, err)
 	}
 	defer file.Close()
 
+	if memoryCap > 0 {
+		if err := checkSize(file, memoryCap); err != nil {
+			return Fingerprint{}, fmt.Errorf("fail to check the size of %s: %w", filePath, err)
+		}
+	}
 	img, _, err := image.Decode(file)
 	if err != nil {
 		return Fingerprint{}, fmt.Errorf("fail to decode image %s: %v", filePath, err)
