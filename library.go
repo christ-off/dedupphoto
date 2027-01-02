@@ -255,9 +255,10 @@ func (l *Library) scan(done chan struct{}) {
 			add(p)
 		case errors.Is(err, ErrTooLarge):
 			tooLarge++
-			log.Printf("skip image %s: %v", path, err)
 		default:
 			skipped++
+		}
+		if err != nil {
 			log.Printf("skip image %s: %v", path, err)
 		}
 		l.mu.Lock()

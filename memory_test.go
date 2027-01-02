@@ -14,6 +14,8 @@ func TestReadMemoryCap(t *testing.T) {
 		"cgroup v2":         {map[string]string{v2: "536870912\n"}, 536870912},
 		"cgroup v2, no cap": {map[string]string{v2: "max\n"}, 0},
 		"cgroup v1":         {map[string]string{v1: "2147483648\n"}, 2147483648},
+		// What v1 reports when there is no cap.
+		"cgroup v1, no cap": {map[string]string{v1: "9223372036854771712\n"}, 0},
 		"unreadable value":  {map[string]string{v2: "lots\n"}, 0},
 		"missing files":     {nil, 0},
 	} {
